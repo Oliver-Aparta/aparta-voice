@@ -1,0 +1,12 @@
+Aparta Voice
+Copyright 2026 Oliver Aparta
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The name "Aparta Voice" and its logo are not licensed under the Apache License.
+Forks and modified versions must use a different name and logo.
+
+This product includes third-party software and, on request, downloads
+third-party speech models. Their authors, licenses and sources are listed in
+THIRD_PARTY_NOTICES.md and, inside the app, under Settings > Legal.
+Full license texts ship in Contents/Resources/licenses/.
