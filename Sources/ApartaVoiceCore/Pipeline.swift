@@ -94,8 +94,10 @@ public enum Pipeline {
     return (out, used)
   }
 
-  static let fillers = ["ähm", "äh", "öhm", "öh", "ehm", "hmm", "hm", "uhm", "uh", "umm", "um", "erm"]
-  static let fillerRegex = regex("(^|[\\s,;])(?:\(fillers.joined(separator: "|")))(?![\\p{L}\\p{N}])[,.…]*")
+  static let fillers = ["ähm", "äh", "öhm", "öh", "ehm", "hmm", "hm", "uhm", "uh", "umm", "erm"]
+  /// "um" is also a German preposition ("um 10 Uhr"), so it only counts as a filler when punctuation or the end follows.
+  static let fillerRegex = regex(
+    "(^|[\\s,;])(?:(?:\(fillers.joined(separator: "|")))(?![\\p{L}\\p{N}])|um(?=\\s*(?:[,.…]|$)))[,.…]*")
   static let leadingHum = regex("^\\s*(?:m|mh|mm|äm|em)[,.…]+\\s*")
   static let repetitionRegex = regex("(?<![\\p{L}\\p{N}])([\\p{L}\\p{N}']+)(?:[\\s,]+\\1)+(?![\\p{L}\\p{N}])")
 
@@ -122,7 +124,7 @@ public enum Pipeline {
     }
     out = sub(out, "\\s+([,.!?;:])", "$1")
     out = sub(out, ",{2,}", ",")
-    out = sub(out, "([,;:])(?=[^\\s\\d])", "$1 ")
+    out = sub(out, "([,;]|:(?!//))(?=[^\\s\\d])", "$1 ")
     out = sub(out, "^[\\s,;:.]+", "")
     out = sub(out, ",\\s*([.!?])", "$1")
     out = sub(out, "\\s{2,}", " ")
@@ -132,10 +134,20 @@ public enum Pipeline {
   static let sentenceStart = try! NSRegularExpression(pattern: "(^|[.!?]\\s+)(\\p{Ll})")
   static let upperSentenceStart = try! NSRegularExpression(pattern: "(^|[.!?]\\s+)(\\p{Lu})(?=\\p{Ll})")
 
+  /// Words before a dot that do not end a sentence ("bzw. das"). Single letters cover "z. B.", "d. h." and "u. a.".
+  static let abbreviations: Set<String> = ["bzw", "ca", "vgl", "evtl", "ggf", "inkl", "Nr", "Dr", "etc"]
+
   static func capitalizeSentences(_ text: String) -> String {
-    replace(text, sentenceStart) { m, _ in
-      let ns = text as NSString
-      return ns.substring(with: m.range(at: 1)) + ns.substring(with: m.range(at: 2)).uppercased()
+    let ns = text as NSString
+    return replace(text, sentenceStart) { m, _ in
+      let lead = ns.substring(with: m.range(at: 1))
+      let letter = ns.substring(with: m.range(at: 2))
+      if lead.hasPrefix(".") {
+        let before = ns.substring(to: m.range.location)
+        let word = String(before.reversed().prefix { $0.isLetter }.reversed())
+        if word.count == 1 || abbreviations.contains(word) { return lead + letter }
+      }
+      return lead + letter.uppercased()
     }
   }
 

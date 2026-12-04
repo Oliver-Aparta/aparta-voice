@@ -132,3 +132,35 @@ import Testing
     #expect(try JSONDecoder().decode(Settings.self, from: Data("{}".utf8)).languages == ["de"])
   }
 }
+
+@Suite struct PipelineGermanTextTests {
+  @Test func keepsUmAsPreposition() {
+    let r = Pipeline.cleanup("wir treffen uns um 10 Uhr, um zu essen", CleanupOptions())
+    #expect(r.text == "Wir treffen uns um 10 Uhr, um zu essen")
+    #expect(r.count == 0)
+  }
+
+  /// Followed by punctuation or the end, "um" is a hesitation and is removed exactly like "ähm".
+  @Test(arguments: ["Um, also los", "das passt, um.", "ja um, genau", "und dann um"])
+  func removesUmAsHesitation(_ input: String) {
+    let asUm = Pipeline.cleanup(input, CleanupOptions())
+    let asAehm = Pipeline.cleanup(input.replacingOccurrences(of: "um", with: "ähm").replacingOccurrences(of: "Um", with: "Ähm"), CleanupOptions())
+    #expect(asUm.text == asAehm.text)
+    #expect(asUm.count == 1)
+  }
+
+  @Test func keepsUrlsIntact() {
+    #expect(Pipeline.cleanup("siehe https://example.com/a,b", CleanupOptions()).text == "Siehe https://example.com/a, b")
+    #expect(Pipeline.cleanup("Zeit:jetzt", CleanupOptions()).text == "Zeit: jetzt")
+  }
+
+  @Test(arguments: [
+    ("das ist z. B. dass es geht", "Das ist z. B. dass es geht"),
+    ("das ist d. h. alles gut", "Das ist d. h. alles gut"),
+    ("das ist bzw. war gut", "Das ist bzw. war gut"),
+    ("das ist gut. dann weiter", "Das ist gut. Dann weiter"),
+  ])
+  func capitalizesOnlyRealSentenceStarts(_ input: String, _ expected: String) {
+    #expect(Pipeline.capitalizeSentences(input) == expected)
+  }
+}
