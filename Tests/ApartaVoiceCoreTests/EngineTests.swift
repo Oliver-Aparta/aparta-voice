@@ -8,6 +8,9 @@ import Testing
     #expect(Engines.route(.parakeet, seconds: 4) == .parakeet)
     #expect(Engines.route(.whisper, seconds: 1) == .whisper)
     #expect(Engines.route(.apple, seconds: 30) == .apple)
+    #expect(Engines.route(.parakeet, seconds: 1.5, languages: ["pl"]) == .parakeet)
+    #expect(Engines.route(.parakeet, seconds: 1.5, languages: ["de", "nl"]) == .parakeet)
+    #expect(Engines.route(.parakeet, seconds: 1.5, languages: ["de", "en"]) == .apple)
   }
 
   @Test func wavRoundTrip() throws {

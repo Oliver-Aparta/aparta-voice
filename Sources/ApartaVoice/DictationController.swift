@@ -99,7 +99,9 @@ final class DictationController {
       agent.toggle()
       if model.settings.sounds { NSSound(named: agent ? "Morse" : "Bottle")?.play() }
     case let .transform(slot, app):
-      guard model.settings.transformsEnabled, let t = model.data.transforms.first(where: { $0.slot == slot }) else { return }
+      // Only from idle: starting a transform while recording would leave the microphone running.
+      guard case .idle = mode, model.settings.transformsEnabled, let t = model.data.transforms.first(where: { $0.slot == slot })
+      else { return }
       Task { await applyTransformToSelection(t, app: app) }
     }
   }
@@ -279,7 +281,7 @@ final class DictationController {
   }
 
   private func transcribeWithFallback(wav: URL, seconds: Double, settings s: Settings, vocabulary: [String]) async throws -> (String, EngineID) {
-    let engine = Engines.route(s.engine, seconds: seconds)
+    let engine = Engines.route(s.engine, seconds: seconds, languages: s.languages)
     do {
       return (try await Engines.engine(engine).transcribe(wav: wav, settings: s, vocabulary: vocabulary), engine)
     } catch where engine != .apple {

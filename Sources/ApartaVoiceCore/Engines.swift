@@ -26,16 +26,66 @@ public struct EngineError: LocalizedError, Sendable {
   public var errorDescription: String? { message }
 }
 
+/// Returns the result of `work`, or throws `message` after `seconds`.
+/// Unlike a task group it never waits for work that ignores cancellation, such as a hung native model.
 func withTimeout<T: Sendable>(_ seconds: Double, _ message: String, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
-  try await withThrowingTaskGroup(of: T.self) { group in
-    group.addTask { try await work() }
-    group.addTask {
-      try await Task.sleep(for: .seconds(seconds))
-      throw EngineError(message)
+  let race = Race<T>()
+  return try await withTaskCancellationHandler {
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
+      race.attach(continuation)
+      race.add(Task {
+        do { race.finish(.success(try await work())) } catch { race.finish(.failure(error)) }
+      })
+      race.add(Task {
+        try? await Task.sleep(for: .seconds(seconds))
+        race.finish(.failure(EngineError(message)))
+      })
     }
-    let first = try await group.next()!
-    group.cancelAll()
-    return first
+  } onCancel: {
+    race.finish(.failure(CancellationError()))
+  }
+}
+
+/// Resumes the continuation once with whichever outcome comes first, then cancels the remaining tasks.
+private final class Race<T: Sendable>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var continuation: CheckedContinuation<T, Error>?
+  private var outcome: Result<T, Error>?
+  private var tasks: [Task<Void, Never>] = []
+
+  func attach(_ c: CheckedContinuation<T, Error>) {
+    lock.lock()
+    if let outcome {
+      lock.unlock()
+      c.resume(with: outcome)
+      return
+    }
+    continuation = c
+    lock.unlock()
+  }
+
+  func add(_ task: Task<Void, Never>) {
+    lock.lock()
+    let done = outcome != nil
+    if !done { tasks.append(task) }
+    lock.unlock()
+    if done { task.cancel() }
+  }
+
+  func finish(_ result: Result<T, Error>) {
+    lock.lock()
+    guard outcome == nil else {
+      lock.unlock()
+      return
+    }
+    outcome = result
+    let c = continuation
+    continuation = nil
+    let running = tasks
+    tasks = []
+    lock.unlock()
+    running.forEach { $0.cancel() }
+    c?.resume(with: result)
   }
 }
 
@@ -419,8 +469,10 @@ public enum Engines {
   ]
   public static func engine(_ id: EngineID) -> any TranscriptionEngine { all[id] ?? AppleEngine() }
 
-  /// The engine that actually runs a clip: Parakeet hands very short clips to Apple.
-  public static func route(_ id: EngineID, seconds: Double) -> EngineID {
-    id == .parakeet && seconds < ParakeetEngine.minSeconds ? .apple : id
+  /// The engine that actually runs a clip: Parakeet hands very short clips to Apple,
+  /// but only when Apple has a model for every selected language (it has none for Polish, Dutch and others).
+  public static func route(_ id: EngineID, seconds: Double, languages: [String] = ["de"]) -> EngineID {
+    let appleKnowsAll = languages.allSatisfy { Languages.named($0)?.apple != nil }
+    return id == .parakeet && seconds < ParakeetEngine.minSeconds && appleKnowsAll ? .apple : id
   }
 }

@@ -146,6 +146,16 @@ import Testing
 }
 
 @Suite struct TimeoutTests {
+  @Test func doesNotWaitForWorkThatIgnoresCancellation() async {
+    let start = ContinuousClock.now
+    await #expect(throws: EngineError.self) {
+      try await withTimeout(0.05, "zu langsam") { () async throws -> Int in
+        await withUnsafeContinuation { (_: UnsafeContinuation<Int, Never>) in }  // never resumes, like a hung model
+      }
+    }
+    #expect(ContinuousClock.now - start < .seconds(2))
+  }
+
   @Test func returnsTheResultInTime() async throws {
     #expect(try await withTimeout(5, "zu langsam") { 42 } == 42)
   }
