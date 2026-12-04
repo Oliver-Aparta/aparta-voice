@@ -3,7 +3,7 @@ import AppKit
 import AVFoundation
 import SwiftUI
 
-// First-run setup in five steps (see Onboarding in the core and docs/recherche): one permission per
+// First-run setup in five steps (see Onboarding in the core and docs/research/): one permission per
 // screen, each explained before macOS asks, live checks, and a real first dictation at the end.
 // No account, no consent checkbox, nothing leaves the Mac except a model download the user starts.
 struct OnboardingView: View {

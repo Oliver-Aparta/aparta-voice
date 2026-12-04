@@ -145,14 +145,15 @@ final class DictationController {
     limitTask = Task { [weak self] in
       try? await Task.sleep(for: .seconds(Self.maxSeconds - 60))
       guard !Task.isCancelled else { return }
-      self?.messageOverlayWarning()
+      self?.playLimitWarning()
       try? await Task.sleep(for: .seconds(60))
       guard !Task.isCancelled else { return }
       self?.finish()
     }
   }
 
-  private func messageOverlayWarning() {
+  /// One minute before the recording limit: a sound only, so the user can finish the sentence.
+  private func playLimitWarning() {
     NSSound(named: "Purr")?.play()
   }
 

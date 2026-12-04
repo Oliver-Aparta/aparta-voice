@@ -183,7 +183,7 @@ public struct ParakeetEngine: TranscriptionEngine {
   public init() {}
 
   /// Shorter clips go to Apple: on 1–4 s clips Parakeet often guesses the wrong language
-  /// ("Allora", "We launch at …") while Apple stays on the selected one (own recordings, docs/recherche/MODELL-RECHERCHE.md).
+  /// ("Allora", "We launch at …") while Apple stays on the selected one (own recordings, see docs/research/).
   public static let minSeconds = 4.0
 
   /// Best model first. Pinned revision and sha256 come from Handy's catalog.
@@ -378,7 +378,7 @@ public struct VoiceStudioEngine: TranscriptionEngine {
 
   /// The OpenAI-style multipart upload VoiceStudio expects.
   static func multipart(wav: URL, settings s: Settings, vocabulary: [String]) throws -> (boundary: String, body: Data) {
-    let boundary = "apa-\(UUID().uuidString)"
+    let boundary = "aparta-\(UUID().uuidString)"
     var body = Data()
     func field(_ name: String, _ value: String) {
       body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)

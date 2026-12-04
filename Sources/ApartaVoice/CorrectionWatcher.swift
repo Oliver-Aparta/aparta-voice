@@ -67,6 +67,8 @@ final class CorrectionWatcher {
 
   private static func focusedField(pid: pid_t) -> AXUIElement? {
     let app = AXUIElementCreateApplication(pid)
+    // These calls run on the main thread with the hotkey event tap: a hung app must not block typing for seconds.
+    AXUIElementSetMessagingTimeout(app, 0.25)
     var ref: CFTypeRef?
     guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &ref) == .success, let ref,
       CFGetTypeID(ref) == AXUIElementGetTypeID()

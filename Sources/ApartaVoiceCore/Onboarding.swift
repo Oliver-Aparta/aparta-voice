@@ -1,6 +1,6 @@
 import Foundation
 
-// First-run setup in five steps: language, microphone, Accessibility, model, key and a first dictation.
+// First-run setup in five steps: welcome with languages, microphone, Accessibility, model, and a first dictation with the key choice.
 // No account, no consent checkbox, nothing sent anywhere. The UI lives in OnboardingView; the decisions live here.
 public enum OnboardingStep: Int, CaseIterable, Identifiable, Sendable {
   case welcome, microphone, accessibility, model, tryIt
