@@ -18,6 +18,23 @@ import Testing
     #expect(data.transcripts.isEmpty && data.settings == Settings() && data.transforms == Transform.defaults)
   }
 
+  @Test func removesOnlyRecordingsWithoutTranscript() throws {
+    let dir = TempDir()
+    let store = FileStore(directory: dir.url)
+    for name in ["keep.wav", "orphan.wav"] { try Data("x".utf8).write(to: store.audioDirectory.appendingPathComponent(name)) }
+    #expect(store.removeOrphanAudio(keeping: ["keep.wav"]) == 1)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: store.audioDirectory.path) == ["keep.wav"])
+  }
+
+  @Test func unreadableFileIsBackedUpBeforeDefaults() throws {
+    let dir = TempDir()
+    let store = FileStore(directory: dir.url)
+    try Data("{broken".utf8).write(to: dir.url.appendingPathComponent("store.json"))
+    #expect(store.load().transcripts.isEmpty)
+    let names = try FileManager.default.contentsOfDirectory(atPath: dir.url.path)
+    #expect(names.contains { $0.hasPrefix("store.json.broken-") })
+  }
+
   @Test func saveThenLoadKeepsEverythingButTheKey() throws {
     let dir = TempDir()
     let store = FileStore(directory: dir.url)
@@ -112,13 +129,14 @@ import Testing
 
   @Test func setGetOverwriteAndDelete() {
     #expect(Keychain.get("llm", service: service) == "")
-    Keychain.set("llm", "sk-1", service: service)
+    #expect(Keychain.set("llm", "sk-1", service: service))
     #expect(Keychain.get("llm", service: service) == "sk-1")
-    Keychain.set("llm", "sk-ä2", service: service)
+    #expect(Keychain.set("llm", "sk-ä2", service: service))
     #expect(Keychain.get("llm", service: service) == "sk-ä2")
     #expect(Keychain.get("other", service: service) == "")
-    Keychain.set("llm", "", service: service)
+    #expect(Keychain.set("llm", "", service: service))
     #expect(Keychain.get("llm", service: service) == "")
+    #expect(Keychain.set("llm", "", service: service))  // deleting a missing key is fine
   }
 
   @Test func movesValueFromLegacyService() {

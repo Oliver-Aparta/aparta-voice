@@ -2,6 +2,9 @@ import ApartaVoiceCore
 import AppKit
 import Observation
 import ServiceManagement
+import os
+
+private let log = Logger(subsystem: "github.oliver-aparta.aparta-voice", category: "store")
 
 enum Page: String, CaseIterable, Identifiable {
   case home, history, insights, dictionary, snippets, style, models, transforms, notes
@@ -85,6 +88,7 @@ final class AppModel {
     // Built-in transforms added in later versions appear for existing users too.
     for t in Transform.defaults where !data.transforms.contains(where: { $0.id == t.id }) { data.transforms.append(t) }
     applyRetention()
+    store.removeOrphanAudio(keeping: Set(data.transcripts.compactMap(\.audioFile)))
   }
 
   var settings: Settings {
@@ -92,7 +96,7 @@ final class AppModel {
     set {
       let keyChanged = newValue.llmKey != data.settings.llmKey
       data.settings = newValue
-      if keyChanged { Keychain.set("llm", newValue.llmKey) }
+      if keyChanged, !Keychain.set("llm", newValue.llmKey) { log.error("Keychain refused to store the LLM key") }
       save()
     }
   }
@@ -102,13 +106,18 @@ final class AppModel {
     saveTask = Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(200))
       guard let self, !Task.isCancelled else { return }
-      try? self.store.save(self.data)
+      self.write()
     }
   }
 
   func flush() {
     saveTask?.cancel()
-    try? store.save(data)
+    write()
+  }
+
+  /// A failed write (full disk, missing rights) is logged instead of silently dropped.
+  private func write() {
+    do { try store.save(data) } catch { log.error("Saving the store failed: \(error.localizedDescription, privacy: .public)") }
   }
 
   /// What still keeps dictation from working, nil when ready.

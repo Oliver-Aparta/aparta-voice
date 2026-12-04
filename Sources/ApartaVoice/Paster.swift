@@ -30,9 +30,7 @@ final class Paster: NSObject, NSPasteboardItemDataProvider {
   /// With `target`, it is only sent while that app is frontmost, so a dictation never lands in an app the user switched to.
   func paste(_ text: String, keepOnClipboard: Bool = false, target: String = "") async -> Bool {
     let pb = NSPasteboard.general
-    saved = pb.pasteboardItems?.map { item in
-      Dictionary(uniqueKeysWithValues: item.types.compactMap { t in item.data(forType: t).map { (t, $0) } })
-    } ?? []
+    saved = Self.snapshot(pb)
     pending = text
     lastRead = nil
     pb.clearContents()
@@ -69,17 +67,28 @@ final class Paster: NSObject, NSPasteboardItemDataProvider {
     pb.setString(text, forType: .string)
   }
 
-  private func restore() {
-    let pb = NSPasteboard.general
-    // If the user copied something in the meantime, their clipboard wins.
-    guard pb.changeCount == ownedChangeCount else { return }
+  /// Every item with every type, so images and rich text survive, not only plain text.
+  static func snapshot(_ pb: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
+    pb.pasteboardItems?.map { item in
+      Dictionary(uniqueKeysWithValues: item.types.compactMap { t in item.data(forType: t).map { (t, $0) } })
+    } ?? []
+  }
+
+  static func write(_ snapshot: [[NSPasteboard.PasteboardType: Data]], to pb: NSPasteboard) {
     pb.clearContents()
-    let items = saved.map { entry -> NSPasteboardItem in
+    let items = snapshot.map { entry -> NSPasteboardItem in
       let item = NSPasteboardItem()
       for (type, data) in entry { item.setData(data, forType: type) }
       return item
     }
     if !items.isEmpty { pb.writeObjects(items) }
+  }
+
+  private func restore() {
+    let pb = NSPasteboard.general
+    // If the user copied something in the meantime, their clipboard wins.
+    guard pb.changeCount == ownedChangeCount else { return }
+    Self.write(saved, to: pb)
     saved = []
   }
 
@@ -93,7 +102,7 @@ final class Paster: NSObject, NSPasteboardItemDataProvider {
   func copySelection() async -> String {
     let pb = NSPasteboard.general
     let before = pb.changeCount
-    let old = pb.string(forType: .string)
+    let old = Self.snapshot(pb)
     Self.sendKey(8)  // C
     for _ in 0..<20 {
       try? await Task.sleep(for: .milliseconds(25))
@@ -101,7 +110,7 @@ final class Paster: NSObject, NSPasteboardItemDataProvider {
     }
     guard pb.changeCount != before else { return "" }
     let selection = pb.string(forType: .string) ?? ""
-    if let old { pb.clearContents(); pb.setString(old, forType: .string) }
+    Self.write(old, to: pb)
     return selection
   }
 

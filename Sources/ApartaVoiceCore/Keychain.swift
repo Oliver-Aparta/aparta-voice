@@ -36,14 +36,20 @@ public enum Keychain {
     return String(data: data, encoding: .utf8) ?? ""
   }
 
-  public static func set(_ account: String, _ value: String) { set(account, value, service: service) }
+  /// Returns false when the Keychain refused the write; the previous value then stays in place.
+  @discardableResult public static func set(_ account: String, _ value: String) -> Bool { set(account, value, service: service) }
 
-  static func set(_ account: String, _ value: String, service: String) {
+  @discardableResult static func set(_ account: String, _ value: String, service: String) -> Bool {
     let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
-    SecItemDelete(base as CFDictionary)
-    guard !value.isEmpty else { return }
+    guard !value.isEmpty else {
+      let status = SecItemDelete(base as CFDictionary)
+      return status == errSecSuccess || status == errSecItemNotFound
+    }
+    let data = Data(value.utf8)
+    let updated = SecItemUpdate(base as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+    guard updated == errSecItemNotFound else { return updated == errSecSuccess }
     var add = base
-    add[kSecValueData as String] = Data(value.utf8)
-    SecItemAdd(add as CFDictionary, nil)
+    add[kSecValueData as String] = data
+    return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
   }
 }

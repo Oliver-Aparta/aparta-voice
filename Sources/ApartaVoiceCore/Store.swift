@@ -48,14 +48,26 @@ public final class FileStore {
   }()
 
   public func load() -> StoreData {
-    guard let data = try? Data(contentsOf: file) else { return StoreData() }
+    guard FileManager.default.fileExists(atPath: file.path) else { return StoreData() }
     do {
-      return try Self.decoder.decode(StoreData.self, from: data)
+      return try Self.decoder.decode(StoreData.self, from: Data(contentsOf: file))
     } catch {
       // Keep the unreadable file for recovery instead of overwriting it.
       try? FileManager.default.copyItem(at: file, to: file.appendingPathExtension("broken-\(Int(Date().timeIntervalSince1970))"))
       return StoreData()
     }
+  }
+
+  /// Deletes recordings that no transcript points to, e.g. after a crash mid-dictation.
+  /// Call it only while no dictation is running. Returns how many files were removed.
+  @discardableResult public func removeOrphanAudio(keeping names: Set<String>) -> Int {
+    let fm = FileManager.default
+    let files = (try? fm.contentsOfDirectory(atPath: audioDirectory.path)) ?? []
+    var removed = 0
+    for name in files where !names.contains(name) {
+      if (try? fm.removeItem(at: audioDirectory.appendingPathComponent(name))) != nil { removed += 1 }
+    }
+    return removed
   }
 
   public func save(_ data: StoreData) throws {
