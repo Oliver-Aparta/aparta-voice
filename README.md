@@ -1,4 +1,4 @@
-# APA Voice
+# Aparta Voice
 
 **System-wide dictation for macOS. Fully local.**
 Hold a key, speak, release: clean text appears at the cursor of the active app.
@@ -24,17 +24,17 @@ Hold a key, speak, release: clean text appears at the cursor of the active app.
 ## Project structure
 
 ```text
-apa-voice/
+aparta-voice/
 ├── Sources/
-│   ├── APAVoice/          macOS app (SwiftUI): UI, hotkey, recording, text insertion
-│   └── APAVoiceCore/      core without UI: pipeline, engines, storage
+│   ├── ApartaVoice/            macOS app (SwiftUI): UI, hotkey, recording, text insertion
+│   └── ApartaVoiceCore/        core without UI: pipeline, engines, storage
 ├── Tests/
-│   └── APAVoiceCoreTests/ tests for the core
-├── Vendor/                third-party code, vendored unchanged
-├── resources/             icons, fonts, license texts for the app bundle
-├── scripts/               build, test and release scripts
-├── docs/                  architecture, development, legal, security, research
-└── .github/               workflows, issue and PR templates
+│   └── ApartaVoiceCoreTests/   tests for the core
+├── Vendor/                     third-party code, vendored unchanged
+├── resources/                  icons, fonts, license texts for the app bundle
+├── scripts/                    build, test and release scripts
+├── docs/                       architecture, development, legal, security, research
+└── .github/                    workflows, issue and PR templates
 ```
 
 ## Documentation
