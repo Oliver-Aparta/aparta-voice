@@ -184,7 +184,7 @@ struct HomeView: View {
       HeroCard(model: model, dictation: dictation, ready: ready)
 
       // One tip per early dictation, then the page stays quiet.
-      if let tip = Onboarding.tip(afterDictations: model.okTranscripts.count) {
+      if let tip = Onboarding.tip(afterDictations: model.stats.count) {
         Label("Tipp: \(tip)", systemImage: "lightbulb")
           .font(.system(size: 13)).foregroundStyle(Brand.muted).fixedSize(horizontal: false, vertical: true)
       }
@@ -313,14 +313,16 @@ struct StatsStrip: View {
   @State private var hover = false
 
   var body: some View {
+    let stats = model.stats
+    let streak = stats.currentStreak()
     HStack(spacing: 0) {
-      item(model.totalWords.formatted(.number.notation(.compactName)), "Wörter diktiert")
+      item(stats.words.formatted(.number.notation(.compactName)), "Wörter diktiert")
       divider
-      item("\(model.wordsPerMinute)", "Wörter pro Minute")
+      item("\(stats.wordsPerMinute)", "Wörter pro Minute")
       divider
-      item("\(model.currentStreak)", model.currentStreak == 1 ? "Tag in Folge" : "Tage in Folge")
+      item("\(streak)", streak == 1 ? "Tag in Folge" : "Tage in Folge")
       divider
-      item("\(model.minutesSaved)", "Minuten gespart")
+      item("\(stats.minutesSaved)", "Minuten gespart")
     }
     .padding(.vertical, 12)
     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Brand.ink.opacity(hover ? 0.04 : 0)))
@@ -352,30 +354,10 @@ struct HistoryView: View {
   @Bindable var model: AppModel
   let dictation: DictationController
   @State private var query = ""
-  @State private var filter: Filter = .all
-
-  enum Filter: String, CaseIterable, Identifiable {
-    case all = "Alle", flagged = "Markiert", problems = "Probleme"
-    var id: String { rawValue }
-  }
-
-  private var filtered: [Transcript] {
-    let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-    return model.data.transcripts.filter { t in
-      let matchesFilter: Bool
-      switch filter {
-      case .all: matchesFilter = true
-      case .flagged: matchesFilter = t.flagged
-      case .problems: matchesFilter = t.status != .ok
-      }
-      return matchesFilter && (q.isEmpty || t.finalText.lowercased().contains(q) || t.rawText.lowercased().contains(q) || t.appName.lowercased().contains(q))
-    }
-  }
-
-  private var groups: [(Date, [Transcript])] {
-    let byDay = Dictionary(grouping: filtered) { Calendar.current.startOfDay(for: $0.createdAt) }
-    return byDay.keys.sorted(by: >).map { ($0, byDay[$0]!) }
-  }
+  @State private var filter: HistoryFilter = .all
+  /// Rebuilt when the history, search or filter changes, not on every redraw.
+  @State private var list = HistoryList()
+  @State private var rebuildTask: Task<Void, Never>?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 22) {
@@ -391,24 +373,50 @@ struct HistoryView: View {
         GlassSegmented(selection: $filter, width: 270)
         Spacer()
       }
-      if groups.isEmpty {
+      if list.isEmpty {
         GlassCard(radius: 16) {
           EmptyState(icon: "clock.arrow.circlepath", title: model.data.transcripts.isEmpty ? "Noch keine Diktate" : "Nichts gefunden",
             text: model.data.transcripts.isEmpty ? "\(model.settings.pushKey.map { "Halte \($0.short)" } ?? model.settings.handsFreeKey.map { "Drücke \($0.short)" } ?? "Klicke die Pille") in einer beliebigen App und sprich." : "Anderen Suchbegriff oder Filter versuchen.")
         }
       }
-      ForEach(groups, id: \.0) { day, items in
-        VStack(alignment: .leading, spacing: 10) {
-          Text(dayTitle(day)).font(.system(size: 11, weight: .semibold)).tracking(0.6).foregroundStyle(Brand.faint)
-          VStack(spacing: 0) {
-            ForEach(items) { t in
-              TranscriptRow(t: t, model: model, dictation: dictation, showDate: false)
-              if t.id != items.last?.id { Divider().overlay(Brand.line).padding(.leading, 96) }
-            }
+      // Lazy: with thousands of dictations only the rows on screen are built.
+      LazyVStack(alignment: .leading, spacing: 0) {
+        ForEach(list.items) { item in
+          switch item {
+          case let .day(day):
+            Text(dayTitle(day)).font(.system(size: 11, weight: .semibold)).tracking(0.6).foregroundStyle(Brand.faint)
+              .padding(.top, item.id == list.items.first?.id ? 0 : 22)
+              .padding(.bottom, 10)
+          case let .row(t, first, last):
+            TranscriptRow(t: t, model: model, dictation: dictation, showDate: false)
+              .overlay(alignment: .bottom) { if !last { Rectangle().fill(Brand.line).frame(height: 1).padding(.leading, 96) } }
+              .background(Brand.card)
+              .clipShape(UnevenRoundedRectangle(
+                topLeadingRadius: first ? 16 : 0, bottomLeadingRadius: last ? 16 : 0,
+                bottomTrailingRadius: last ? 16 : 0, topTrailingRadius: first ? 16 : 0, style: .continuous))
           }
-          .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
       }
+    }
+    .onChange(of: model.data.transcripts, initial: true) { rebuild() }
+    .onChange(of: filter) { rebuild() }
+    .onChange(of: query) { rebuild(after: .milliseconds(120)) }
+  }
+
+  /// The plain list is ready at once. A search runs in the background after a short typing pause,
+  /// so the text field never stutters; a newer search replaces the running one.
+  private func rebuild(after delay: Duration = .zero) {
+    rebuildTask?.cancel()
+    let transcripts = model.data.transcripts, query = query, filter = filter
+    guard !query.trimmingCharacters(in: .whitespaces).isEmpty else {
+      list = HistoryList(transcripts, filter: filter)
+      return
+    }
+    rebuildTask = Task {
+      try? await Task.sleep(for: delay)
+      guard !Task.isCancelled else { return }
+      let found = await Task.detached { HistoryList(transcripts, query: query, filter: filter) }.value
+      if !Task.isCancelled { list = found }
     }
   }
 
@@ -425,8 +433,14 @@ struct TranscriptRow: View {
   let dictation: DictationController
   var showDate = false
   @State private var hover = false
+  /// The buttons are built on the first hover and then stay, so an open menu survives leaving the row.
+  /// Building a menu for every row made scrolling slow.
+  @State private var actionsBuilt = false
   @State private var copied = false
   @State private var showRaw = false
+
+  /// Space the buttons take, reserved from the start so the text does not rewrap on hover.
+  private var actionsWidth: CGFloat { 28 + (t.audioFile != nil ? 30 : 0) + (t.status == .ok ? 30 : 0) }
 
   var body: some View {
     HStack(alignment: .top, spacing: 18) {
@@ -462,26 +476,35 @@ struct TranscriptRow: View {
       }
       Spacer(minLength: 8)
       HStack(spacing: 4) {
-        if t.audioFile != nil { icon("play.fill", "Aufnahme abspielen") { play() } }
-        if t.status == .ok { icon(copied ? "checkmark" : "doc.on.doc", "Kopieren") { copy() } }
-        Menu {
-          if t.status == .ok && t.rawText != t.finalText { Button(showRaw ? "Bearbeitete Fassung zeigen" : "Rohtext zeigen") { showRaw.toggle() } }
-          if t.audioFile != nil { Button("Erneut transkribieren") { Task { await dictation.retry(t) } } }
-          Button(t.flagged ? "Markierung entfernen" : "Markieren") { var c = t; c.flagged.toggle(); model.update(c) }
-          Divider()
-          Button("Löschen", role: .destructive) { model.delete(t) }
-        } label: { Image(systemName: "ellipsis").frame(width: 26, height: 26).accessibilityLabel("Weitere Aktionen") }
-          .menuStyle(.borderlessButton)
-          .menuIndicator(.hidden)
-          .frame(width: 28)
+        if actionsBuilt { actions }
       }
+      .frame(width: actionsWidth, alignment: .trailing)
+      .frame(minHeight: 26)
       .opacity(hover ? 1 : 0)
     }
     .padding(.horizontal, 18)
     .padding(.vertical, 14)
     .background(Brand.ink.opacity(hover ? 0.03 : 0))
-    .onHover { hover = $0 }
+    .onHover {
+      hover = $0
+      if $0 { actionsBuilt = true }
+    }
     .animation(.easeOut(duration: 0.12), value: hover)
+  }
+
+  @ViewBuilder private var actions: some View {
+    if t.audioFile != nil { icon("play.fill", "Aufnahme abspielen") { play() } }
+    if t.status == .ok { icon(copied ? "checkmark" : "doc.on.doc", "Kopieren") { copy() } }
+    Menu {
+      if t.status == .ok && t.rawText != t.finalText { Button(showRaw ? "Bearbeitete Fassung zeigen" : "Rohtext zeigen") { showRaw.toggle() } }
+      if t.audioFile != nil { Button("Erneut transkribieren") { Task { await dictation.retry(t) } } }
+      Button(t.flagged ? "Markierung entfernen" : "Markieren") { var c = t; c.flagged.toggle(); model.update(c) }
+      Divider()
+      Button("Löschen", role: .destructive) { model.delete(t) }
+    } label: { Image(systemName: "ellipsis").frame(width: 26, height: 26).accessibilityLabel("Weitere Aktionen") }
+      .menuStyle(.borderlessButton)
+      .menuIndicator(.hidden)
+      .frame(width: 28)
   }
 
   private func meta(_ s: String) -> some View {
@@ -514,7 +537,8 @@ struct TranscriptRow: View {
 /// The icon of the app a dictation went into, looked up once per bundle ID.
 struct AppIcon: View {
   let bundleID: String
-  @MainActor private static var cache: [String: NSImage] = [:]
+  /// Also remembers apps that are not installed (nil), so they are not searched again for every row.
+  @MainActor private static var cache: [String: NSImage?] = [:]
 
   var body: some View {
     if let img = Self.icon(bundleID) {
@@ -526,9 +550,9 @@ struct AppIcon: View {
 
   @MainActor private static func icon(_ id: String) -> NSImage? {
     if let img = cache[id] { return img }
-    guard !id.isEmpty, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
-    let img = NSWorkspace.shared.icon(forFile: url.path)
-    cache[id] = img
+    guard !id.isEmpty else { return nil }
+    let img = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { NSWorkspace.shared.icon(forFile: $0.path) }
+    cache[id] = .some(img)
     return img
   }
 }

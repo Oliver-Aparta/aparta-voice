@@ -20,6 +20,7 @@ let package = Package(
     .target(name: "ApartaVoiceCore", dependencies: ["TranscribeCpp"]),
     .executableTarget(name: "ApartaVoice", dependencies: ["ApartaVoiceCore"]),
     .testTarget(name: "ApartaVoiceCoreTests", dependencies: ["ApartaVoiceCore"]),
+    .testTarget(name: "ApartaVoiceTests", dependencies: ["ApartaVoice", "ApartaVoiceCore"]),
   ],
   swiftLanguageModes: [.v5]
 )
