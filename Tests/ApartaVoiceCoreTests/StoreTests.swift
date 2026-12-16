@@ -114,9 +114,9 @@ import Testing
   }
 
   @Test func defaultFolderLivesInApplicationSupport() {
-    // Checks the names only: reading `defaultDirectory` would move the real folder of the old app name.
-    #expect(FileStore.directoryName == "Aparta Voice")
-    #expect(FileStore.legacyDirectoryName == "APA Voice")
+    #expect(FileStore.newDirectory.path.hasSuffix("/Library/Application Support/Aparta Voice"))
+    #expect(FileStore.legacyDirectory.path.hasSuffix("/Library/Application Support/APA Voice"))
+    #expect([FileStore.newDirectory, FileStore.legacyDirectory].contains(FileStore.defaultDirectory))
   }
 
   @Test func movesTheOldFolderOnceAndNeverOverwrites() throws {
@@ -125,14 +125,46 @@ import Testing
     let new = dir.url.appendingPathComponent("Aparta Voice")
     try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
     try Data("alt".utf8).write(to: old.appendingPathComponent("store.json"))
-    FileStore.moveLegacy(old, to: new)
+    try FileStore.moveLegacy(old, to: new)
     #expect(!FileManager.default.fileExists(atPath: old.path))
     #expect(try String(contentsOf: new.appendingPathComponent("store.json"), encoding: .utf8) == "alt")
     // A second old folder does not replace the data that is already there.
     try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
-    FileStore.moveLegacy(old, to: new)
+    try FileStore.moveLegacy(old, to: new)
     #expect(FileManager.default.fileExists(atPath: old.path))
     #expect(try String(contentsOf: new.appendingPathComponent("store.json"), encoding: .utf8) == "alt")
+    #expect(FileStore.currentDirectory(legacy: old, new: new) == new)
+  }
+
+  @Test func keepsUsingTheOldFolderWhenTheMoveFails() throws {
+    let dir = TempDir()
+    let old = dir.url.appendingPathComponent("APA Voice")
+    let new = dir.url.appendingPathComponent("missing/Aparta Voice")  // no parent folder: the move fails
+    #expect(FileStore.currentDirectory(legacy: old, new: new) == new)
+    try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+    #expect(throws: (any Error).self) { try FileStore.moveLegacy(old, to: new) }
+    #expect(FileStore.currentDirectory(legacy: old, new: new) == old)
+  }
+
+  @Test func pointsMovedModelsToTheNewFolder() throws {
+    let dir = TempDir()
+    let old = dir.url.appendingPathComponent("APA Voice")
+    let new = dir.url.appendingPathComponent("Aparta Voice")
+    try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+    let kept = old.appendingPathComponent("still-there.bin")
+    try Data().write(to: kept)
+    var s = Settings.with {
+      $0.parakeetModel = old.path + "/Models/x.gguf"
+      $0.whisperModel = kept.path
+      $0.whisperBinary = old.path + " 2/whisper-cli"
+    }
+    FileStore.updateMovedPaths(&s, from: old, to: new)
+    #expect(s.parakeetModel == new.path + "/Models/x.gguf")
+    #expect(s.whisperModel == kept.path)  // still there, so still right
+    #expect(s.whisperBinary == old.path + " 2/whisper-cli")  // only a similar name
+    var empty = Settings()
+    FileStore.updateMovedPaths(&empty, from: old, to: new)
+    #expect(empty.parakeetModel.isEmpty)
   }
 }
 
@@ -153,15 +185,26 @@ import Testing
 
   @Test func movesValueFromLegacyService() {
     let legacy = service + ".legacy"
-    defer { Keychain.set("llm", "", service: service); Keychain.set("llm", "", service: legacy) }
+    defer { Keychain.set("llm", "", service: service, legacy: [legacy]) }
     Keychain.set("llm", "sk-old", service: legacy)
-    #expect(Keychain.get("llm", service: service, legacy: legacy) == "sk-old")
+    #expect(Keychain.get("llm", service: service, legacy: [legacy]) == "sk-old")
     #expect(Keychain.get("llm", service: service) == "sk-old")
     #expect(Keychain.get("llm", service: legacy) == "")
     // A value under the new service wins and leaves the legacy one alone.
     Keychain.set("llm", "sk-other", service: legacy)
-    #expect(Keychain.get("llm", service: service, legacy: legacy) == "sk-old")
+    #expect(Keychain.get("llm", service: service, legacy: [legacy]) == "sk-old")
     #expect(Keychain.get("llm", service: legacy) == "sk-other")
+  }
+
+  @Test func findsTheOldestServiceAndNeverRevivesADeletedKey() {
+    let legacy = [service + ".newer", service + ".oldest"]
+    defer { Keychain.set("llm", "", service: service, legacy: legacy) }
+    Keychain.set("llm", "sk-oldest", service: legacy[1])
+    #expect(Keychain.get("llm", service: service, legacy: legacy) == "sk-oldest")
+    // Both old services hold a key again, e.g. after an old build ran; deleting the key clears them too.
+    for name in legacy { Keychain.set("llm", "sk-stale", service: name) }
+    Keychain.set("llm", "", service: service, legacy: legacy)
+    #expect(Keychain.get("llm", service: service, legacy: legacy) == "")
   }
 
   @Test func appUsesItsOwnService() {

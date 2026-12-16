@@ -3,7 +3,7 @@ import ApartaVoiceCore
 import CoreAudio
 import os
 
-private let log = Logger(subsystem: "github.oliver-aparta.aparta-voice", category: "audio")
+private let log = Logger(subsystem: AppIdentity.bundleID, category: "audio")
 
 struct Microphone: Identifiable, Hashable {
   var id: String  // CoreAudio device UID
@@ -24,7 +24,7 @@ final class AudioRecorder {
   private var session: AVCaptureSession?
   private let buffer = SampleBuffer()
   private lazy var sink = CaptureSink(buffer: buffer)
-  private let queue = DispatchQueue(label: "github.oliver-aparta.aparta-voice.capture")
+  private let queue = DispatchQueue(label: AppIdentity.bundleID + ".capture")
 
   static func microphones() -> [Microphone] {
     discovery().map { Microphone(id: $0.uniqueID, name: $0.localizedName, bluetooth: isBluetooth($0)) }

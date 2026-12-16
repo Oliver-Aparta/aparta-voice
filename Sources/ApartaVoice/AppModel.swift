@@ -4,7 +4,7 @@ import Observation
 import ServiceManagement
 import os
 
-private let log = Logger(subsystem: "github.oliver-aparta.aparta-voice", category: "store")
+private let log = Logger(subsystem: AppIdentity.bundleID, category: "store")
 
 enum Page: String, CaseIterable, Identifiable {
   case home, history, insights, dictionary, snippets, style, models, transforms, notes
@@ -88,6 +88,7 @@ final class AppModel {
     // A failed write (full disk, missing rights) is logged instead of silently dropped.
     writer = StoreWriter(store: store) { log.error("Saving the store failed: \($0.localizedDescription, privacy: .public)") }
     data = store.load()
+    FileStore.updateMovedPaths(&data.settings)
     data.settings.llmKey = llmKey ?? Keychain.get("llm")
     // Built-in transforms added in later versions appear for existing users too.
     for t in Transform.defaults where !data.transforms.contains(where: { $0.id == t.id }) { data.transforms.append(t) }
