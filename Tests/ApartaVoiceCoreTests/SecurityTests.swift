@@ -27,7 +27,7 @@ import Testing
   }
 
   @Test func apiKeyNeverReachesDisk() throws {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("apa-\(UUID().uuidString)")
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("aparta-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
     let store = FileStore(directory: dir)
     var data = StoreData()

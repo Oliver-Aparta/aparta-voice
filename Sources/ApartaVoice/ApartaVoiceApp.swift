@@ -4,9 +4,16 @@ import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-  let model = AppModel()
+  let model: AppModel
   lazy var dictation = DictationController(model: model)
   var flowBar: FlowBarController?
+
+  override init() {
+    // First, before AppModel or the model downloader open the data folder under the new name.
+    FileStore.migrateLegacyDirectory()
+    model = AppModel()
+    super.init()
+  }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     if MicTest.requested {

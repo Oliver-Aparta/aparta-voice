@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let log = Logger(subsystem: AppIdentity.bundleID, category: "store")
 
 // Single JSON file with atomic writes in ~/Library/Application Support/Aparta Voice.
 public final class FileStore {
@@ -19,19 +22,46 @@ public final class FileStore {
   /// The app was called "APA Voice" before.
   static let legacyDirectoryName = "APA Voice"
 
-  /// Moves the folder of the old app name over on first use.
-  public static var defaultDirectory: URL {
-    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    let directory = support.appendingPathComponent(directoryName, isDirectory: true)
-    moveLegacy(support.appendingPathComponent(legacyDirectoryName, isDirectory: true), to: directory)
-    return directory
+  static var supportDirectory: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
+  static var newDirectory: URL { supportDirectory.appendingPathComponent(directoryName, isDirectory: true) }
+  static var legacyDirectory: URL { supportDirectory.appendingPathComponent(legacyDirectoryName, isDirectory: true) }
+
+  /// The data folder. Reading it has no side effect, so tests and helpers never move the user's real data.
+  public static var defaultDirectory: URL { currentDirectory(legacy: legacyDirectory, new: newDirectory) }
+
+  /// The old folder stays in use while it has not been moved, so a failed move never hides the user's data.
+  static func currentDirectory(legacy: URL, new: URL) -> URL { needsMove(legacy, to: new) ? legacy : new }
+
+  /// Moves the folder of the old app name over. Call once at launch, before anything opens the data folder.
+  /// After a failure the app keeps using the old folder and tries again at the next launch.
+  public static func migrateLegacyDirectory() {
+    do {
+      try moveLegacy(legacyDirectory, to: newDirectory)
+    } catch {
+      log.error("Moving the old data folder failed: \(error.localizedDescription)")
+    }
   }
 
   /// Moves `old` to `new` once, only if `new` does not exist yet.
-  static func moveLegacy(_ old: URL, to new: URL) {
-    let fm = FileManager.default
-    guard fm.fileExists(atPath: old.path), !fm.fileExists(atPath: new.path) else { return }
-    try? fm.moveItem(at: old, to: new)
+  static func moveLegacy(_ old: URL, to new: URL) throws {
+    if needsMove(old, to: new) { try FileManager.default.moveItem(at: old, to: new) }
+  }
+
+  private static func needsMove(_ old: URL, to new: URL) -> Bool {
+    FileManager.default.fileExists(atPath: old.path) && !FileManager.default.fileExists(atPath: new.path)
+  }
+
+  /// Settings store chosen models as full paths; points those that moved with the folder to their new place.
+  public static func updateMovedPaths(_ settings: inout Settings) {
+    updateMovedPaths(&settings, from: legacyDirectory, to: defaultDirectory)
+  }
+
+  static func updateMovedPaths(_ settings: inout Settings, from old: URL, to new: URL) {
+    for key in [\Settings.parakeetModel, \.whisperModel, \.whisperBinary] {
+      let path = (settings[keyPath: key] as NSString).expandingTildeInPath
+      guard path.hasPrefix(old.path + "/"), !FileManager.default.fileExists(atPath: path) else { continue }
+      settings[keyPath: key] = new.path + path.dropFirst(old.path.count)
+    }
   }
 
   static let encoder: JSONEncoder = {

@@ -14,7 +14,7 @@ import Testing
   }
 
   @Test func wavRoundTrip() throws {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("apa-\(UUID().uuidString).wav")
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("aparta-\(UUID().uuidString).wav")
     defer { try? FileManager.default.removeItem(at: url) }
     let samples: [Float] = [0, 0.5, -0.5, 0.25, -1]
     try Wav.write(samples, to: url)

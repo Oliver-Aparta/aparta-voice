@@ -2,6 +2,8 @@
 # Builds "Aparta Voice.app" into ./build (release, ad-hoc signed).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Same value as AppIdentity.bundleID in Sources/ApartaVoiceCore.
+BUNDLE_ID="github.oliver-aparta.aparta-voice"
 # UNIVERSAL=1 builds one binary for Apple silicon and Intel (arm64 + x86_64), used for the DMG.
 ARCH_FLAGS=()
 [[ -n "${UNIVERSAL:-}" ]] && ARCH_FLAGS=(--arch arm64 --arch x86_64)
@@ -20,7 +22,7 @@ else
   APP="build/Aparta Voice.app"
 fi
 # Quit a running copy; the other two are old bundle IDs and can go once nobody runs them.
-for id in github.oliver-aparta.aparta-voice github.oliver-aparta.apa-voice de.apa.voice; do
+for id in "$BUNDLE_ID" github.oliver-aparta.apa-voice de.apa.voice; do
   osascript -e "tell application id \"$id\" to quit" >/dev/null 2>&1 || true
 done
 mkdir -p "$APP"
@@ -41,7 +43,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>Aparta Voice</string>
   <key>CFBundleDisplayName</key><string>Aparta Voice</string>
-  <key>CFBundleIdentifier</key><string>github.oliver-aparta.aparta-voice</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
   <key>CFBundleExecutable</key><string>Aparta Voice</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -76,7 +78,7 @@ fi
 # (DYLD_INSERT_LIBRARIES), no debugger attach and only libraries signed like the app itself.
 codesign --force --sign "$IDENTITY" --options runtime $TIMESTAMP "$APP/Contents/Frameworks/CTranscribe.framework"
 codesign --force --sign "$IDENTITY" --options runtime --entitlements resources/ApartaVoice.entitlements \
-  --identifier github.oliver-aparta.aparta-voice $TIMESTAMP "$APP"
+  --identifier "$BUNDLE_ID" $TIMESTAMP "$APP"
 echo "Built $APP"
 
 # Remove stray copies so only one Aparta Voice shows up in Dock/Spotlight.
