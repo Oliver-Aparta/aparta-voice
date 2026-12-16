@@ -62,6 +62,10 @@ public final class FileStore {
   /// Call it only while no dictation is running. Returns how many files were removed.
   @discardableResult public func removeOrphanAudio(keeping names: Set<String>) -> Int {
     let fm = FileManager.default
+    // An empty history or a backup of an unreadable store may mean the transcripts were lost, not deleted:
+    // then the recordings are the only copy left and stay.
+    let stored = (try? fm.contentsOfDirectory(atPath: directory.path)) ?? []
+    guard !names.isEmpty, !stored.contains(where: { $0.hasPrefix("store.json.broken-") }) else { return 0 }
     let files = (try? fm.contentsOfDirectory(atPath: audioDirectory.path)) ?? []
     var removed = 0
     for name in files where !names.contains(name) {
