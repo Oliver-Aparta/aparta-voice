@@ -133,7 +133,7 @@ struct GeneralSettings: View {
           fallback: nil, taken: [model.settings.pushKey, model.settings.agentKey]
         ) { dictation.hotkeys.handsFree = $0 }
       }
-      SettingRow(title: "Agent-Modus", detail: "Während der Aufnahme drücken: Ein Ring in Brand-Farben zeigt den Agenten an. Anweisungen wie „auf Englisch“ oder „als Bullet Points“ einfach mitsprechen.") {
+      SettingRow(title: "Agent-Modus", detail: "Während der Aufnahme drücken: Ein Ring in den Aparta-Farben zeigt den Agenten an. Anweisungen wie „auf Englisch“ oder „als Bullet Points“ einfach mitsprechen.") {
         HotkeyRecorder(
           hotkey: Binding(get: { model.settings.agentKey }, set: { if let k = $0 { model.settings.agentKey = k } }),
           hotkeys: dictation.hotkeys, fallback: .agent, taken: [model.settings.pushKey, model.settings.handsFreeKey]

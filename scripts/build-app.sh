@@ -80,7 +80,9 @@ codesign --force --sign "$IDENTITY" --options runtime --entitlements resources/A
 echo "Built $APP"
 
 # Remove stray copies so only one Aparta Voice shows up in Dock/Spotlight.
-for OTHER in "$HOME/Applications/Aparta Voice.app" "build/Aparta Voice.app"; do
+# Copies under the old name must go too: started again, they would save dictations in the old data folder.
+for OTHER in "$HOME/Applications/Aparta Voice.app" "build/Aparta Voice.app" \
+  {/Applications,"$HOME/Applications",build}/"APA Voice.app"; do
   [[ "$OTHER" -ef "$APP" ]] || rm -rf "$OTHER"
 done
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >/dev/null 2>&1 || true
