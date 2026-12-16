@@ -73,6 +73,18 @@ import Testing
     #expect(text.range(of: "\"dictionary\"")!.lowerBound < text.range(of: "\"settings\"")!.lowerBound)
   }
 
+  @Test func recordingsSurviveAnUnreadableStore() throws {
+    let dir = TempDir()
+    let store = FileStore(directory: dir.url)
+    _ = try dir.file("Audio/only-copy.wav", "x")
+    _ = try dir.file("store.json", "{ broken")
+    let exists = { FileManager.default.fileExists(atPath: store.audioDirectory.appendingPathComponent("only-copy.wav").path) }
+    #expect(store.load().transcripts.isEmpty)
+    #expect(store.removeOrphanAudio(keeping: []) == 0 && exists())
+    // Still true at the next launch, when a new history has been started.
+    #expect(store.removeOrphanAudio(keeping: ["new.wav"]) == 0 && exists())
+  }
+
   @Test func brokenFileIsKeptAsBackupAndDefaultsLoad() throws {
     let dir = TempDir()
     let store = FileStore(directory: dir.url)
