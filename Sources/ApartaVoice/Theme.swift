@@ -15,6 +15,10 @@ enum Brand {
   static let orange = Color(light: 0xE9733F, dark: 0xF08A5B)
   static let onInk = Color(light: 0xFFFFFF, dark: 0x17191C)
   static let line = Color(light: 0x17191C, dark: 0xFFFFFF).opacity(0.08)
+  /// Card surface for long lists. Glass is re-rendered for every element while scrolling; a plain fill is not.
+  static let card = Color(nsColor: NSColor(name: nil) { appearance in
+    NSColor(white: 1, alpha: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.07 : 0.6)
+  })
   static let success = Color(light: 0x1F7A4D, dark: 0x5BC48D)
   static let danger = Color(light: 0xB3261E, dark: 0xF2867E)
 
@@ -32,10 +36,11 @@ enum Brand {
     }
   }
 
-  static var logo: NSImage {
+  /// Read from disk once; the pill redraws with every microphone level.
+  static let logo: NSImage = {
     if let url = Bundle.main.url(forResource: "aparta-logo", withExtension: "png"), let img = NSImage(contentsOf: url) { return img }
-    return NSApp.applicationIconImage
-  }
+    return NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+  }()
 }
 
 extension Color {

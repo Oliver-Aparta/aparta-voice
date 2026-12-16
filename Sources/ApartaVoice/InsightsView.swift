@@ -5,16 +5,16 @@ struct InsightsView: View {
   let model: AppModel
 
   var body: some View {
-    let ok = model.okTranscripts
-    let fixesDict = ok.reduce(0) { $0 + $1.fixes.dictionary }
-    let fixesClean = ok.reduce(0) { $0 + $1.fixes.cleanup }
+    let stats = model.stats
+    let fixesDict = stats.fixes.dictionary
+    let fixesClean = stats.fixes.cleanup
     VStack(alignment: .leading, spacing: 22) {
       PageHeader(title: "Statistiken", subtitle: "Alles wird lokal aus deinem Verlauf berechnet.")
       HStack(alignment: .top, spacing: 16) {
         GlassCard(radius: 16) {
           VStack(alignment: .leading, spacing: 10) {
-            big("\(model.wordsPerMinute)", "Wörter pro Minute")
-            SpeedGauge(wpm: model.wordsPerMinute).frame(maxWidth: 220).frame(maxWidth: .infinity).padding(.top, 6)
+            big("\(stats.wordsPerMinute)", "Wörter pro Minute")
+            SpeedGauge(wpm: stats.wordsPerMinute).frame(maxWidth: 220).frame(maxWidth: .infinity).padding(.top, 6)
             Text("Strich = Tippen (≈ 40 WpM)").font(.system(size: 11.5)).foregroundStyle(Brand.muted)
           }
           .frame(maxHeight: .infinity, alignment: .top)
@@ -30,10 +30,10 @@ struct InsightsView: View {
         }
         GlassCard(radius: 16) {
           VStack(alignment: .leading, spacing: 10) {
-            big(model.totalWords.formatted(), "Wörter diktiert")
+            big(stats.words.formatted(), "Wörter diktiert")
             Spacer(minLength: 16)
-            row("Diktate", ok.count)
-            row("Sprechzeit (Min.)", ok.reduce(0) { $0 + $1.durationMs } / 60_000)
+            row("Diktate", stats.count)
+            row("Sprechzeit (Min.)", stats.durationMs / 60_000)
           }
           .frame(maxHeight: .infinity, alignment: .top)
         }
@@ -43,9 +43,9 @@ struct InsightsView: View {
         GlassCard(radius: 16) {
           VStack(alignment: .leading, spacing: 14) {
             Text("Nach App-Kategorie").font(Brand.medium(17)).foregroundStyle(Brand.ink)
-            let total = max(ok.count, 1)
+            let total = max(stats.count, 1)
             ForEach(AppCategory.allCases) { c in
-              let n = ok.filter { $0.category == c }.count
+              let n = stats.byCategory[c] ?? 0
               HStack(spacing: 12) {
                 ZStack(alignment: .leading) {
                   Capsule().fill(Brand.ink.opacity(0.06))
@@ -58,10 +58,10 @@ struct InsightsView: View {
                 Text("\(n)").font(.system(size: 12)).foregroundStyle(Brand.faint).monospacedDigit()
               }
             }
-            let apps = Dictionary(grouping: ok.filter { !$0.appName.isEmpty }, by: \.appName).mapValues(\.count).sorted { $0.value > $1.value }.prefix(5)
+            let apps = stats.topApps(5)
             if !apps.isEmpty {
               Divider().overlay(Brand.line)
-              Text("Häufigste Apps: " + apps.map { "\($0.key) (\($0.value))" }.joined(separator: ", "))
+              Text("Häufigste Apps: " + apps.map { "\($0.name) (\($0.count))" }.joined(separator: ", "))
                 .font(.system(size: 12)).foregroundStyle(Brand.muted)
             }
           }
@@ -70,12 +70,12 @@ struct InsightsView: View {
         GlassCard(radius: 16) {
           VStack(alignment: .leading, spacing: 14) {
             HStack {
-              Text("\(model.currentStreak) Tage in Folge").font(Brand.medium(17)).foregroundStyle(Brand.ink)
+              Text("\(stats.currentStreak()) Tage in Folge").font(Brand.medium(17)).foregroundStyle(Brand.ink)
               Spacer()
-              Text("Rekord: \(model.longestStreak)").font(.system(size: 12)).foregroundStyle(Brand.muted)
+              Text("Rekord: \(stats.longestStreak)").font(.system(size: 12)).foregroundStyle(Brand.muted)
             }
             Spacer(minLength: 0)
-            Heatmap(byDay: Dictionary(grouping: ok) { Calendar.current.startOfDay(for: $0.createdAt) })
+            Heatmap(byDay: stats.byDay)
           }
           .frame(maxHeight: .infinity, alignment: .top)
         }
@@ -157,7 +157,7 @@ struct GaugeArc: Shape {
 /// to the corner while each week's bars rise in a wave from the oldest week to the newest, and back.
 /// In the skyline, hovering or clicking a bar shows that day's numbers.
 struct Heatmap: View {
-  let byDay: [Date: [Transcript]]
+  let byDay: [Date: HistoryStats.Day]
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var skyline = false
   @State private var width: CGFloat = 0
@@ -242,10 +242,10 @@ struct Heatmap: View {
     for w in 0..<weeks {
       for d in 0..<7 {
         let day = cal.date(byAdding: .day, value: w * 7 + d, to: start)!
-        let ts = byDay[day] ?? []
+        let total = byDay[day] ?? HistoryStats.Day()
         days.append(Day(
-          date: day, week: w, weekday: d, count: ts.count, words: ts.reduce(0) { $0 + $1.words },
-          seconds: ts.reduce(0) { $0 + $1.durationMs } / 1000, future: day > today, today: day == today))
+          date: day, week: w, weekday: d, count: total.count, words: total.words,
+          seconds: total.durationMs / 1000, future: day > today, today: day == today))
       }
     }
     return Grid(weeks: weeks, days: days, maxCount: max(byDay.values.map(\.count).max() ?? 1, 1))

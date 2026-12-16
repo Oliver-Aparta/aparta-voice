@@ -6,9 +6,16 @@ cd "$(dirname "$0")/.."
 MIN_COVERAGE="${MIN_COVERAGE:-85}"
 swift test --enable-code-coverage -Xswiftc -warnings-as-errors "$@"
 BIN="$(swift build --show-bin-path)"
-REPORT="$(xcrun llvm-cov report "$BIN/ApartaVoicePackageTests.xctest/Contents/MacOS/ApartaVoicePackageTests" \
-  -instr-profile "$BIN/codecov/default.profdata" -ignore-filename-regex='(\.build|Tests|Vendor)/')"
+coverage() {
+  xcrun llvm-cov report "$BIN/ApartaVoicePackageTests.xctest/Contents/MacOS/ApartaVoicePackageTests" \
+    -instr-profile "$BIN/codecov/default.profdata" -ignore-filename-regex="$1"
+}
+# The limit applies to the logic in ApartaVoiceCore. The app target is mostly views and system access,
+# so its numbers are printed for information only.
+REPORT="$(coverage '(\.build|Tests|Vendor|Sources/ApartaVoice)/')"
 print -r -- "$REPORT"
+print "\nApp (nur zur Information):"
+coverage '(\.build|Tests|Vendor|Sources/ApartaVoiceCore)/'
 # TOTAL row: regions, missed, cover, functions, missed, cover, lines, missed, cover.
 COVERED="$(print -r -- "$REPORT" | awk '$1 == "TOTAL" { sub("%", "", $10); print $10 }')"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then

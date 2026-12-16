@@ -24,8 +24,19 @@ public enum Pipeline {
 
   // MARK: Regex helpers
 
-  static func regex(_ pattern: String) -> NSRegularExpression {
-    try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+  /// Compiled patterns, kept between dictations: compiling costs far more than matching. NSCache is thread-safe.
+  private nonisolated(unsafe) static let compiled: NSCache<NSString, NSRegularExpression> = {
+    let cache = NSCache<NSString, NSRegularExpression>()
+    cache.countLimit = 1000
+    return cache
+  }()
+
+  static func regex(_ pattern: String, caseInsensitive: Bool = true) -> NSRegularExpression {
+    let key = ((caseInsensitive ? "i" : "c") + pattern) as NSString
+    if let re = compiled.object(forKey: key) { return re }
+    let re = try! NSRegularExpression(pattern: pattern, options: caseInsensitive ? [.caseInsensitive] : [])
+    compiled.setObject(re, forKey: key)
+    return re
   }
 
   // Word boundaries that also work for umlauts and other non-ASCII letters; spaces and hyphens are interchangeable.
@@ -49,7 +60,7 @@ public enum Pipeline {
   }
 
   static func sub(_ text: String, _ pattern: String, _ template: String, caseInsensitive: Bool = false) -> String {
-    let re = try! NSRegularExpression(pattern: pattern, options: caseInsensitive ? [.caseInsensitive] : [])
+    let re = regex(pattern, caseInsensitive: caseInsensitive)
     return re.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: template)
   }
 

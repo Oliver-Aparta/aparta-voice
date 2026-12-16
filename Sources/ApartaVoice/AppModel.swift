@@ -79,12 +79,16 @@ final class AppModel {
   let downloads = ModelDownloader()
 
   let store: FileStore
+  @ObservationIgnored private let writer: StoreWriter
   @ObservationIgnored private var saveTask: Task<Void, Never>?
 
-  init() {
-    store = FileStore(directory: FileStore.defaultDirectory)
+  /// Tests pass their own folder and key, so they never touch the user's data or keychain.
+  init(store: FileStore = FileStore(directory: FileStore.defaultDirectory), llmKey: String? = nil) {
+    self.store = store
+    // A failed write (full disk, missing rights) is logged instead of silently dropped.
+    writer = StoreWriter(store: store) { log.error("Saving the store failed: \($0.localizedDescription, privacy: .public)") }
     data = store.load()
-    data.settings.llmKey = Keychain.get("llm")
+    data.settings.llmKey = llmKey ?? Keychain.get("llm")
     // Built-in transforms added in later versions appear for existing users too.
     for t in Transform.defaults where !data.transforms.contains(where: { $0.id == t.id }) { data.transforms.append(t) }
     applyRetention()
@@ -106,18 +110,13 @@ final class AppModel {
     saveTask = Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(200))
       guard let self, !Task.isCancelled else { return }
-      self.write()
+      self.writer.save(self.data)
     }
   }
 
   func flush() {
     saveTask?.cancel()
-    write()
-  }
-
-  /// A failed write (full disk, missing rights) is logged instead of silently dropped.
-  private func write() {
-    do { try store.save(data) } catch { log.error("Saving the store failed: \(error.localizedDescription, privacy: .public)") }
+    writer.saveNow(data)
   }
 
   /// What still keeps dictation from working, nil when ready.
@@ -179,47 +178,15 @@ final class AppModel {
 
   // MARK: Stats
 
-  var okTranscripts: [Transcript] { data.transcripts.filter { $0.status == .ok } }
-  var totalWords: Int { okTranscripts.reduce(0) { $0 + $1.words } }
+  @ObservationIgnored private var statsCache: (transcripts: [Transcript], stats: HistoryStats)?
 
-  /// Minutes saved against typing at 40 WpM.
-  var minutesSaved: Int {
-    let spoken = Double(okTranscripts.reduce(0) { $0 + $1.durationMs }) / 60_000
-    return max(0, Int((Double(totalWords) / 40 - spoken).rounded()))
-  }
-
-  var wordsPerMinute: Int {
-    let ms = okTranscripts.reduce(0) { $0 + $1.durationMs }
-    return ms > 3000 ? Int(Double(totalWords) / (Double(ms) / 60_000)) : 0
-  }
-
-  var activeDays: Set<Date> {
-    Set(okTranscripts.map { Calendar.current.startOfDay(for: $0.createdAt) })
-  }
-
-  func streak(from days: Set<Date>) -> Int {
-    var day = Calendar.current.startOfDay(for: Date())
-    if !days.contains(day) { day = Calendar.current.date(byAdding: .day, value: -1, to: day)! }
-    var n = 0
-    while days.contains(day) {
-      n += 1
-      day = Calendar.current.date(byAdding: .day, value: -1, to: day)!
-    }
-    return n
-  }
-
-  var currentStreak: Int { streak(from: activeDays) }
-
-  var longestStreak: Int {
-    let sorted = activeDays.sorted()
-    var best = 0, run = 0
-    var prev: Date?
-    for d in sorted {
-      if let p = prev, Calendar.current.dateComponents([.day], from: p, to: d).day == 1 { run += 1 } else { run = 1 }
-      best = max(best, run)
-      prev = d
-    }
-    return best
+  /// Recomputed only when the history changed. Comparing is cheap: an unchanged array shares its storage.
+  var stats: HistoryStats {
+    let transcripts = data.transcripts
+    if let c = statsCache, c.transcripts == transcripts { return c.stats }
+    let stats = HistoryStats(transcripts)
+    statsCache = (transcripts, stats)
+    return stats
   }
 
   // MARK: System
